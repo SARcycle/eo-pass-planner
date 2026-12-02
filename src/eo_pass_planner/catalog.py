@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from . import proxy
 from .orbit import Satellite, read_tle_file
 from .registry import UNKNOWN, Family, classify, flexible_pattern, normalize_name
 
@@ -34,6 +35,10 @@ def cache_dir() -> Path:
 
 def cache_age_hours(path: Path) -> float:
     return (time.time() - path.stat().st_mtime) / 3600.0
+
+
+def _urlopen(req: urllib.request.Request, timeout: float):
+    return proxy.urlopen(req, timeout)
 
 
 def _describe(exc: Exception) -> str:
@@ -57,7 +62,7 @@ def _download(query: dict, path: Path, *, max_age_hours: float, refresh: bool,
         url = f"{CELESTRAK_GP}?{urllib.parse.urlencode({**query, 'FORMAT': 'json'})}"
         try:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+            with _urlopen(req, timeout=TIMEOUT_S) as r:
                 raw = r.read()
             try:
                 records = json.loads(raw)

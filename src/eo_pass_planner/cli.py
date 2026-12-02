@@ -12,9 +12,11 @@ import sys
 import yaml
 from datetime import datetime, timedelta, timezone
 
-from .catalog import (MAX_AGE_HOURS, cache_age_hours, cache_dir, fetch_gp, gp_url,
+from .catalog import (MAX_AGE_HOURS, TIMEOUT_S, USER_AGENT, cache_age_hours, cache_dir,
+                      fetch_gp, gp_url,
                       records_from_tle_file,
                       refresh_selected, select)
+from . import proxy
 from .geometry import find_passes
 from .registry import BAND_GROUPS, load_registry, user_registry_path
 
@@ -70,13 +72,35 @@ def _fmt_gsd(value: float | None) -> str:
 def offline_help(group: str) -> str:
     set_cmd = "set" if sys.platform == "win32" else "export"
     return (
-        "CelesTrak could not be reached. On a company network, Python may need the proxy:\n"
+        f"CelesTrak could not be reached ({proxy.network().describe()}).\n"
+        "Check the connection with --netcheck. On a company network, give the proxy with\n"
+        f"--proxy-config <proxy_config.json>, --proxy http://<proxy>:<port>, or\n"
         f"  {set_cmd} HTTPS_PROXY=http://<proxy>:<port>\n"
         "Or open this address in a browser and save the result:\n"
         f"  {gp_url(group)}\n"
         f"either as {cache_dir() / f'gp_{group}.json'}\n"
         "or anywhere, and pass it with --tle-file <file>."
     )
+
+
+def netcheck(url: str = "https://celestrak.org/") -> int:
+    """Print the proxy in use and whether CelesTrak answers through it."""
+    import urllib.error
+    import urllib.request
+    print(f"network: {proxy.network().describe()}")
+    req = urllib.request.Request(url, method="HEAD", headers={"User-Agent": USER_AGENT})
+    try:
+        with proxy.urlopen(req, timeout=TIMEOUT_S) as r:
+            print(f"  OK   {url}  (HTTP {r.status})")
+        return 0
+    except urllib.error.HTTPError as exc:          # an answer from the server: proxy let us through
+        print(f"  OK   {url}  (server answered HTTP {exc.code})")
+        return 0
+    except OSError as exc:
+        reason = getattr(exc, "reason", exc)
+        hint = " - the proxy wants a login" if "407" in str(reason) else ""
+        print(f"  FAIL {url}: {reason}{hint}")
+        return 1
 
 
 def show_registry(path: str | None = None) -> int:
@@ -141,6 +165,13 @@ def build_parser() -> argparse.ArgumentParser:
                                       "text or CelesTrak JSON saved from the browser")
     g.add_argument("--group", default="active", help="CelesTrak group (default: active)")
     g.add_argument("--refresh", action="store_true", help="force re-download of orbital elements")
+    g.add_argument("--proxy", default="auto",
+                   help="proxy URL, 'none', or 'auto' (default): proxy_config.json, else system settings")
+    g.add_argument("--proxy-config", help="proxy_config.json to use (default: see README)")
+    g.add_argument("--no-proxy-login", action="store_true",
+                   help="do not send the Windows login to the proxy")
+    g.add_argument("--netcheck", action="store_true",
+                   help="show the proxy in use, test the connection to CelesTrak and exit")
     g.add_argument("--registry", help="extra registry YAML, merged over the bundled and user ones")
     g.add_argument("--show-registry", action="store_true",
                    help="print the merged registry with the source of each family and exit")
@@ -153,11 +184,19 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     # Expand ~ ourselves: Windows shells pass it through literally.
-    for opt in ("csv", "tle_file", "registry"):
+    for opt in ("csv", "tle_file", "registry", "proxy_config"):
         if getattr(args, opt):
             setattr(args, opt, os.path.expanduser(getattr(args, opt)))
     if args.show_registry:
         return show_registry(args.registry)
+    try:
+        proxy.configure(proxy=args.proxy, proxy_config=args.proxy_config,
+                        login=not args.no_proxy_login)
+    except (OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if args.netcheck:
+        return netcheck()
     families = load_registry(args.registry)
 
     if args.tle_file:

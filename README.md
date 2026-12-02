@@ -36,11 +36,35 @@ times slower, which only matters for broad selections over long windows.
 
 On Windows the cache is `C:\Users\<you>\.cache\eo-pass-planner\`.
 
-On company networks Python may not get through to CelesTrak. Then either set
-the proxy before running the tool (`set HTTPS_PROXY=http://<proxy>:<port>`), or
-open <https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=json> in
-a browser, save it, and pass the file with `--tle-file`. This also works
-offline and never downloads anything.
+### Company proxy
+
+As in automatiic, the tool sends your Windows login (Kerberos) to the proxy, so
+no password is stored and nothing needs to be installed. The proxy comes from,
+in this order:
+
+1. `--proxy http://<proxy>:<port>` (or `--proxy none` for a direct connection)
+2. a `proxy_config.json` (first enabled proxy and its `no_proxy` list):
+   `--proxy-config FILE`, otherwise the file named in the environment variable
+   `EO_PASS_PLANNER_PROXY_CONFIG`, otherwise `proxy_config.json` in the folder
+   of your own registry (`~/.config/eo-pass-planner/`)
+3. the Windows proxy settings / `HTTPS_PROXY`
+
+To share one `proxy_config.json` with other tools, set the variable once
+(Windows; applies to newly opened shells):
+
+    setx EO_PASS_PLANNER_PROXY_CONFIG C:\path\to\proxy_config.json
+
+Check it with:
+
+    python eo-pass-planner.py --netcheck
+
+It prints the proxy in use and tests the connection to CelesTrak.
+`--no-proxy-login` turns the Windows login off.
+
+If nothing gets through, open
+<https://celestrak.org/NORAD/elements/gp.php?GROUP=active&FORMAT=json> in a
+browser, save it, and pass the file with `--tle-file`. This also works offline
+and never downloads anything.
 
 Orbital elements are downloaded from [CelesTrak](https://celestrak.org) (GP
 data, `active` group, JSON/OMM format, so catalogue numbers above 99999 work).

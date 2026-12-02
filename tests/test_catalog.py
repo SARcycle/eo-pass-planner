@@ -42,7 +42,7 @@ def fake_celestrak(monkeypatch, newer: dict[str, list[dict]]):
         body = json.dumps(newer[key]).encode() if key in newer else b"No GP data found"
         return io.BytesIO(body)
 
-    monkeypatch.setattr(catalog.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(catalog, "_urlopen", urlopen)
     return calls
 
 
@@ -108,7 +108,7 @@ def test_unreachable_without_cache_gives_help(tmp_path, monkeypatch, capsys):
     def urlopen(req, timeout=None):
         raise urllib.error.URLError(TimeoutError("timed out"))
 
-    monkeypatch.setattr(catalog.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(catalog, "_urlopen", urlopen)
     assert main(["--name", "ICEYE", "--list"]) == 1
     err = capsys.readouterr().err
     assert "Traceback" not in err
@@ -117,7 +117,7 @@ def test_unreachable_without_cache_gives_help(tmp_path, monkeypatch, capsys):
 
 def test_browser_json_via_tle_file(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
-    monkeypatch.setattr(catalog.urllib.request, "urlopen", None)     # must not download
+    monkeypatch.setattr(catalog, "_urlopen", None)     # must not download
     path = tmp_path / "gp.php.json"
     path.write_text(json.dumps(RECORDS))
     assert main(["--name", "ICEYE", "--list", "--tle-file", str(path)]) == 0
